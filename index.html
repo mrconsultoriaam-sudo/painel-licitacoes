@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Licitações Amazonas</title>
+<title>Licitações AM</title>
 <meta name="description" content="Licitações abertas no Amazonas, com dados do PNCP">
 <meta name="theme-color" content="#14532d">
 <link rel="manifest" href="manifest.webmanifest">
@@ -11,81 +11,100 @@
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Licitações AM">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
 <header class="top">
   <div class="wrap top-in">
-    <div>
-      <h1>Licitações abertas no Amazonas</h1>
-      <p class="lede" id="lede">Carregando…</p>
-    </div>
-    <button class="btn btn-ghost" id="instalar" hidden>Instalar app</button>
+    <a class="brand" href="#oportunidades"><img src="icons/icon-192.png" alt="" width="28" height="28"><span class="brand-name">Licitações AM</span></a>
+    <nav class="tabs" role="tablist">
+      <button class="tab" role="tab" data-tab="oportunidades" aria-selected="true">Oportunidades</button>
+      <button class="tab" role="tab" data-tab="alertas" aria-selected="false">Alertas <span class="pill" id="pill-alertas" hidden></span></button>
+      <button class="tab" role="tab" data-tab="visao" aria-selected="false">Visão geral</button>
+    </nav>
+    <button class="btn-install" id="instalar" hidden>Instalar app</button>
   </div>
 </header>
 
 <main class="wrap">
-  <section class="tiles">
-    <div class="card"><h2>Com propostas abertas</h2><span class="big" id="k-total">—</span><p class="sub">Todas as modalidades, publicadas no PNCP</p></div>
-    <div class="card"><h2>Encerram em até 7 dias</h2><span class="big" id="k-7d">—</span><p class="sub">Prazo final de envio de propostas</p></div>
-    <div class="card"><h2>Novas desde sua última visita</h2><span class="big" id="k-novas">—</span><p class="sub" id="k-novas-sub">Neste aparelho</p></div>
-    <div class="card"><h2>Valor estimado somado</h2><span class="big" id="k-valor">—</span><p class="sub">Só das que informam o valor</p></div>
-  </section>
-
-  <section class="card" id="alertas">
-    <h2>Meus alertas</h2>
-    <p class="sub">Escolha uma área, uma cidade e, se quiser, palavras-chave separadas por vírgula. Os alertas ficam salvos neste aparelho.</p>
-    <form class="filters" id="form-alerta">
-      <select id="alerta-area" aria-label="Área do alerta"></select>
-      <select id="alerta-municipio" aria-label="Cidade do alerta"></select>
-      <input type="text" id="alerta-palavras" class="grow" placeholder="Palavras-chave (ex.: contabilidade, software)" aria-label="Palavras-chave do alerta">
-      <button type="submit" class="btn">Salvar alerta</button>
-    </form>
-    <p class="sub bad" id="alerta-msg" hidden>Escolha uma área, uma cidade ou digite ao menos uma palavra-chave.</p>
-    <div id="lista-alertas" class="alert-list"></div>
-  </section>
-
-  <section class="card" id="lista">
-    <h2>Licitações por prazo de encerramento</h2>
-    <div class="filters">
-      <input type="search" id="busca" class="grow" placeholder="Buscar no objeto, órgão ou cidade (ex.: software, ALEAM, Parintins)" aria-label="Buscar">
-      <select id="f-area" aria-label="Área"></select>
-      <select id="f-municipio" aria-label="Cidade"></select>
-      <select id="f-modalidade" aria-label="Modalidade"></select>
-      <select id="f-esfera" aria-label="Esfera"></select>
-      <select id="f-plataforma" aria-label="Plataforma"></select>
-      <select id="f-prazo" aria-label="Prazo">
-        <option value="">Qualquer prazo</option>
-        <option value="7">Encerra em até 7 dias</option>
-        <option value="15">Encerra em até 15 dias</option>
-        <option value="30">Encerra em até 30 dias</option>
-      </select>
-      <label class="chk"><input type="checkbox" id="f-novas"> Só novas</label>
+  <!-- OPORTUNIDADES -->
+  <section id="tab-oportunidades" class="panel">
+    <div class="searchbar">
+      <input type="search" id="busca" placeholder="O que você procura? Ex.: software, merenda, Parintins" aria-label="Buscar">
+      <button class="btn-outline" id="btn-filtros" aria-expanded="false">Filtros <span class="pill" id="pill-filtros" hidden></span></button>
     </div>
-    <p class="sub" id="contagem"></p>
-    <div class="tablewrap">
-      <table class="tbl">
-        <thead><tr>
-          <th>Encerra</th><th>Órgão</th><th>Em resumo</th><th>Objeto completo</th><th>Modalidade</th><th class="num">Valor estimado</th><th>Plataforma</th><th>Links</th>
-        </tr></thead>
-        <tbody id="tbody"></tbody>
-      </table>
+
+    <div class="filterbox" id="filterbox" hidden>
+      <label>Área<select id="f-area"></select></label>
+      <label>Cidade<select id="f-municipio"></select></label>
+      <label>Modalidade<select id="f-modalidade"></select></label>
+      <label>Esfera<select id="f-esfera"></select></label>
+      <label>Plataforma<select id="f-plataforma"></select></label>
+      <button class="link" id="limpar">Limpar filtros</button>
     </div>
-    <div id="cards" class="cards"></div>
+
+    <div class="quick">
+      <div class="chips" role="group" aria-label="Atalhos">
+        <button class="chip on" data-quick="">Todas</button>
+        <button class="chip" data-quick="7">Encerram em 7 dias</button>
+        <button class="chip" data-quick="novas">Novas</button>
+      </div>
+      <label class="sort">Ordenar
+        <select id="ordem">
+          <option value="prazo">Prazo mais próximo</option>
+          <option value="valor">Maior valor</option>
+          <option value="recentes">Publicadas recentemente</option>
+        </select>
+      </label>
+    </div>
+
+    <p class="count" id="contagem"></p>
+    <div id="alerta-ativo" class="banner" hidden></div>
+    <div id="cards" class="list"></div>
+    <button class="btn-outline more" id="mais" hidden>Mostrar mais</button>
   </section>
 
-  <section class="grid3">
-    <div class="card"><h3>Por área de atuação</h3><p class="sub">Uma licitação pode cair em mais de uma área</p><div class="bars" id="b-area"></div></div>
-    <div class="card"><h3>Por cidade</h3><p class="sub">As 10 cidades com mais licitações</p><div class="bars" id="b-municipio"></div></div>
-    <div class="card"><h3>Onde as licitações acontecem</h3><p class="sub">Plataforma de disputa informada ao PNCP</p><div class="bars" id="b-plataforma"></div></div>
+  <!-- ALERTAS -->
+  <section id="tab-alertas" class="panel" hidden>
+    <div class="card">
+      <h2>Novo alerta</h2>
+      <p class="muted">Escolha o que quer acompanhar. O alerta conta as licitações abertas que batem e marca as novas desde sua última visita.</p>
+      <form class="alert-form" id="form-alerta">
+        <label>Área<select id="alerta-area"></select></label>
+        <label>Cidade<select id="alerta-municipio"></select></label>
+        <label class="wide">Palavras-chave <small>(opcional, separadas por vírgula)</small><input type="text" id="alerta-palavras" placeholder="Ex.: contabilidade, software de gestão"></label>
+        <button type="submit" class="btn">Salvar alerta</button>
+      </form>
+      <p class="bad" id="alerta-msg" hidden>Escolha uma área, uma cidade ou digite uma palavra-chave.</p>
+    </div>
+    <h2 class="section-title">Meus alertas</h2>
+    <div id="lista-alertas" class="list"></div>
+    <p class="muted small">Os alertas ficam salvos neste aparelho.</p>
+  </section>
+
+  <!-- VISÃO GERAL -->
+  <section id="tab-visao" class="panel" hidden>
+    <p class="lede" id="lede">Carregando…</p>
+    <div class="tiles">
+      <div class="tile"><span class="tile-n" id="k-total">—</span><span class="tile-l">abertas</span></div>
+      <div class="tile warn"><span class="tile-n" id="k-7d">—</span><span class="tile-l">encerram em 7 dias</span></div>
+      <div class="tile accent"><span class="tile-n" id="k-novas">—</span><span class="tile-l" id="k-novas-l">novas desde sua última visita</span></div>
+      <div class="tile"><span class="tile-n" id="k-valor">—</span><span class="tile-l">em valor estimado</span></div>
+    </div>
+    <div class="grid3">
+      <div class="card"><h3>Por área</h3><div class="bars" id="b-area"></div></div>
+      <div class="card"><h3>Por cidade</h3><div class="bars" id="b-municipio"></div></div>
+      <div class="card"><h3>Por plataforma</h3><div class="bars" id="b-plataforma"></div></div>
+    </div>
+    <p class="muted small">Clique numa barra para ver essas licitações.</p>
   </section>
 
   <footer class="foot">
-    <p>Fonte: API pública do PNCP (Portal Nacional de Contratações Públicas). Licitações do Amazonas com recebimento de propostas aberto, todas as modalidades. Horários de Brasília. A área é deduzida por palavras-chave e o resumo é escrito por IA a partir do objeto: confira sempre o edital.</p>
     <p id="atualizado"></p>
+    <p>Dados públicos do PNCP. O resumo é escrito por IA e a área é deduzida pelo texto: confira sempre o edital.</p>
   </footer>
 </main>
 
-<script src="app.js"></script>
+<script src="app.js?v=2"></script>
 </body>
 </html>

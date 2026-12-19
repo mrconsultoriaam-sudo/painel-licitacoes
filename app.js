@@ -31,6 +31,17 @@ const fmtWhen = (s) => {
   const m = (s || '').match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
   return m ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}h${m[5]}` : (s || '');
 };
+const PEQ = new Set(['de', 'da', 'do', 'das', 'dos', 'e', 'a', 'o', 'em', 'para']);
+const SIGLAS = new Set(['AM', 'UFAM', 'IFAM', 'SAAE', 'UGPE', 'SESC', 'SENAC', 'DNIT', 'TRE', 'TRT', 'SEMSA', 'FMT', 'CEMA', 'FCECON', 'INSS', 'ALEAM']);
+const nomeBonito = (s) => {
+  if (!s || s !== s.toUpperCase()) return s || '';
+  return s.toLowerCase().split(/\s+/).map((w, i) => {
+    const up = w.toUpperCase();
+    if (SIGLAS.has(up.replace(/[^A-Z]/g, ''))) return up;
+    if (i > 0 && PEQ.has(w)) return w;
+    return w.charAt(0).toUpperCase() + w.slice(1);
+  }).join(' ');
+};
 const safeUrl = (u) => /^https?:\/\//i.test(u || '') ? u : null;
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
@@ -56,33 +67,42 @@ const store = {
   set(k, v) { try { localStorage.setItem('lic:' + k, JSON.stringify(v)); } catch {} },
 };
 let alertas = store.get('alertas', []);
-let vistos = null; // ids conhecidos da visita anterior
+let vistos = null;
 let novos = new Set();
-
-const S = { q: '', area: '', municipio: '', modalidade: '', esfera: '', plataforma: '', prazo: '', soNovas: false, alerta: null };
 let DATA = [];
 
-function fillSelect(sel, todos, vals, labelFn) {
-  const cur = sel.value;
-  sel.replaceChildren(new Option(todos, ''), ...vals.map((v) => new Option(labelFn ? labelFn(v) : v, v)));
-  sel.value = vals.includes(cur) ? cur : '';
-}
+const PAGE = 25;
+const S = { q: '', area: '', municipio: '', modalidade: '', esfera: '', plataforma: '', quick: '', ordem: 'prazo', alerta: null, limite: PAGE, aberto: null };
+const FILTROS = ['area', 'municipio', 'modalidade', 'esfera', 'plataforma'];
+
 const uniq = (field) => [...new Set(DATA.map((r) => r[field]).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
 const areaKeys = [...Object.keys(AREAS), 'outras'];
+function fillSelect(sel, todos, vals, labelFn) {
+  sel.replaceChildren(new Option(todos, ''), ...vals.map((v) => new Option(labelFn ? labelFn(v) : v, v)));
+}
+const diasAte = (r) => (endMs(r.encerramento_propostas) - Date.now()) / 864e5;
+const describeAlert = (a) => [a.area ? areaName(a.area) : null, a.municipio || null, a.palavras ? `“${a.palavras}”` : null].filter(Boolean).join(' · ') || 'Tudo';
 
+// ---- abas ----
+function showTab(name, push = true) {
+  if (!['oportunidades', 'alertas', 'visao'].includes(name)) name = 'oportunidades';
+  document.querySelectorAll('.tab').forEach((t) => t.setAttribute('aria-selected', String(t.dataset.tab === name)));
+  document.querySelectorAll('.panel').forEach((p) => { p.hidden = p.id !== 'tab-' + name; });
+  if (push && location.hash !== '#' + name) history.replaceState(null, '', '#' + name);
+  window.scrollTo(0, 0);
+}
+
+// ---- oportunidades ----
 function filtered() {
   const q = norm(S.q).trim();
-  const agora = Date.now();
-  const lim = S.prazo ? agora + Number(S.prazo) * 864e5 : Infinity;
-  return DATA.filter((r) => {
+  let out = DATA.filter((r) => {
     if (S.alerta && !matchAlert(r, S.alerta)) return false;
-    if (S.soNovas && !novos.has(r.id)) return false;
-    if (S.area && !areasOf(r).includes(S.area)) return false;
-    if (S.municipio && r.municipio !== S.municipio) return false;
-    if (S.modalidade && r.modalidade !== S.modalidade) return false;
-    if (S.esfera && r.esfera !== S.esfera) return false;
-    if (S.plataforma && r.plataforma !== S.plataforma) return false;
-    if (S.prazo) { const t = endMs(r.encerramento_propostas); if (!(t >= agora && t <= lim)) return false; }
+    if (S.quick === 'novas' && !novos.has(r.id)) return false;
+    if (S.quick === '7') { const d = diasAte(r); if (!(d >= 0 && d <= 7)) return false; }
+    for (const f of FILTROS) {
+      if (!S[f]) continue;
+      if (f === 'area' ? !areasOf(r).includes(S.area) : r[f] !== S[f]) return false;
+    }
     if (q) {
       const hay = norm([r.resumo, r.objeto, r.orgao, r.municipio, r.plataforma].join(' '));
       const sin = q === 'aleam' ? 'assembleia legislativa do estado do amazonas' : null;
@@ -90,163 +110,212 @@ function filtered() {
     }
     return true;
   });
+  if (S.ordem === 'valor') out = out.slice().sort((a, b) => (b.valor_estimado || 0) - (a.valor_estimado || 0));
+  else if (S.ordem === 'recentes') out = out.slice().sort((a, b) => (b.publicacao || '').localeCompare(a.publicacao || ''));
+  return out;
 }
 
-function linksOf(r, box) {
-  const add = (u, t) => { const s = safeUrl(u); if (!s) return; const a = el('a', null, t); a.href = s; a.target = '_blank'; a.rel = 'noopener'; box.append(a); };
-  add(r.link_edital, 'Edital no PNCP');
-  add(r.link_plataforma, 'Na plataforma');
+function dueBox(r) {
+  const d = diasAte(r);
+  const box = el('div', 'due');
+  if (isNaN(d)) { box.append(el('b', null, '—')); return box; }
+  if (d < 0) { box.append(el('b', null, '0'), el('span', null, 'encerrada')); return box; }
+  if (d <= 7) box.classList.add('soon');
+  if (d < 1) { box.append(el('b', null, 'Hoje'), el('span', null, fmtWhen(r.encerramento_propostas).slice(11))); return box; }
+  const n = Math.floor(d);
+  box.append(el('b', null, String(n)), el('span', null, n === 1 ? 'dia' : 'dias'));
+  return box;
+}
+
+function itemCard(r) {
+  const it = el('article', 'item'); it.tabIndex = 0;
+  const main = el('div');
+  main.append(el('div', 'title', r.resumo || r.objeto.slice(0, 90)));
+  main.append(el('div', 'sub', `${nomeBonito(r.orgao)} · ${r.municipio}`));
+  const tags = el('div', 'tags');
+  if (novos.has(r.id)) tags.append(el('span', 'tag new', 'Nova'));
+  if (r.situacao && r.situacao !== 'Divulgada no PNCP') tags.append(el('span', 'tag off', r.situacao));
+  tags.append(el('span', 'tag', r.modalidade.replace(' - ', ' ')));
+  if (areasOf(r)[0] !== 'outras') tags.append(el('span', 'tag', areaName(areasOf(r)[0])));
+  main.append(tags);
+  const val = el('div', 'value', r.valor_estimado ? fmtShort(r.valor_estimado) : '—');
+  val.append(el('small', null, r.valor_estimado ? 'estimado' : 'valor sigiloso ou não informado'));
+  it.append(dueBox(r), main, val);
+  const toggle = () => {
+    S.aberto = S.aberto === r.id ? null : r.id;
+    const open = it.querySelector('.details');
+    document.querySelectorAll('.item .details').forEach((d) => d.remove());
+    if (open) return;
+    it.append(detailsOf(r));
+  };
+  it.addEventListener('click', (e) => { if (e.target.closest('.details')) return; toggle(); });
+  it.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === it) { e.preventDefault(); toggle(); } });
+  if (S.aberto === r.id) it.append(detailsOf(r));
+  return it;
+}
+
+function detailsOf(r) {
+  const d = el('div', 'details');
+  d.append(el('p', null, r.objeto));
+  const dl = el('dl');
+  const row = (k, v) => { if (!v) return; dl.append(el('dt', null, k), el('dd', null, v)); };
+  row('Propostas até', fmtWhen(r.encerramento_propostas));
+  row('Valor estimado', r.valor_estimado ? fmtBRL(r.valor_estimado) : 'Não informado');
+  row('Plataforma', r.plataforma);
+  row('Modalidade', r.modalidade + (r.srp ? ' · Registro de preços' : ''));
+  row('Esfera', r.esfera);
+  row('Áreas', areasOf(r).map(areaName).join(', '));
+  row('Publicada', r.publicacao ? r.publicacao.split('-').reverse().join('/') : '');
+  d.append(dl);
+  const act = el('div', 'actions');
+  const link = (u, t, cls) => { const s = safeUrl(u); if (!s) return; const a = el('a', cls, t); a.href = s; a.target = '_blank'; a.rel = 'noopener'; act.append(a); };
+  link(r.link_edital, 'Ver edital no PNCP', 'btn');
+  link(r.link_plataforma, 'Abrir na plataforma', 'btn ghost');
+  d.append(act);
+  return d;
 }
 
 function renderList() {
   const f = filtered();
-  let txt = `Mostrando ${fmtInt(f.length)} de ${fmtInt(DATA.length)} licitações`;
-  if (S.alerta) txt += ` (alerta: ${describeAlert(S.alerta)}). Mude um filtro para sair do alerta.`; else txt += '.';
-  $('contagem').textContent = txt;
-  const tb = $('tbody'), cards = $('cards');
-  tb.replaceChildren(); cards.replaceChildren();
-  if (!f.length) {
-    const tr = tb.insertRow(); const td = tr.insertCell(); td.colSpan = 8; td.className = 'empty'; td.textContent = 'Nenhuma licitação com esses filtros.';
-    cards.append(el('p', 'empty', 'Nenhuma licitação com esses filtros.'));
-    return;
+  const n = FILTROS.filter((k) => S[k]).length;
+  $('pill-filtros').hidden = !n; $('pill-filtros').textContent = n;
+  $('contagem').textContent = `${fmtInt(f.length)} ${f.length === 1 ? 'licitação' : 'licitações'}`;
+  const ban = $('alerta-ativo');
+  ban.hidden = !S.alerta;
+  if (S.alerta) {
+    const x = el('button', 'link', 'Sair do alerta'); x.onclick = () => { S.alerta = null; renderList(); };
+    ban.replaceChildren(el('span', null, 'Alerta: ' + describeAlert(S.alerta)), x);
   }
-  const agora = Date.now();
-  for (const r of f) {
-    const dias = (endMs(r.encerramento_propostas) - agora) / 864e5;
-    const soon = dias >= 0 && dias <= 7;
-    const isNew = novos.has(r.id);
-    // tabela
-    const tr = tb.insertRow();
-    const c1 = tr.insertCell(); c1.className = 'when' + (soon ? ' soon' : ''); c1.textContent = fmtWhen(r.encerramento_propostas);
-    if (r.situacao && r.situacao !== 'Divulgada no PNCP') c1.append(el('div', 'muted', r.situacao));
-    const c2 = tr.insertCell(); c2.className = 'org'; c2.textContent = r.orgao; c2.append(el('div', 'muted', [r.municipio, r.esfera].filter(Boolean).join(' · ')));
-    const c3 = tr.insertCell(); c3.className = 'resumo'; c3.textContent = r.resumo || '—'; if (isNew) c3.append(el('span', 'new', 'NOVA'));
-    const c4 = tr.insertCell(); c4.className = 'obj'; c4.append(el('div', 'clamp', r.objeto));
-    for (const k of areasOf(r)) c4.append(el('span', 'tag', areaName(k)));
-    tr.insertCell().textContent = r.modalidade + (r.srp ? ' (SRP)' : '');
-    const c6 = tr.insertCell(); c6.className = 'num'; c6.textContent = fmtBRL(r.valor_estimado);
-    tr.insertCell().textContent = r.plataforma || '—';
-    const c8 = tr.insertCell(); c8.className = 'links'; linksOf(r, c8);
-    // cartão (celular)
-    const cd = el('div', 'ccard');
-    const h = el('div', 'resumo', r.resumo || r.objeto.slice(0, 80)); if (isNew) h.append(el('span', 'new', 'NOVA'));
-    cd.append(h, el('div', 'meta', `${r.orgao} · ${r.municipio}`));
-    const row = el('div', 'row');
-    row.append(el('span', soon ? 'soon' : '', 'Encerra ' + fmtWhen(r.encerramento_propostas)), el('span', null, r.modalidade), el('span', null, fmtBRL(r.valor_estimado)), el('span', 'muted', r.plataforma || ''));
-    cd.append(row);
-    const lk = el('div', 'row'); linksOf(r, lk); cd.append(lk);
-    cards.append(cd);
-  }
+  const box = $('cards'); box.replaceChildren();
+  if (!f.length) { box.append(el('div', 'empty', 'Nenhuma licitação encontrada. Tente outra busca ou limpe os filtros.')); $('mais').hidden = true; return; }
+  for (const r of f.slice(0, S.limite)) box.append(itemCard(r));
+  $('mais').hidden = f.length <= S.limite;
+  $('mais').textContent = `Mostrar mais (${fmtInt(f.length - S.limite)} restantes)`;
 }
+const rerender = () => { S.limite = PAGE; S.aberto = null; renderList(); };
 
-function bars(box, rows, key) {
-  box.replaceChildren();
-  const top = rows.slice(0, 10);
-  const max = Math.max(1, ...top.map((r) => r.qtd));
-  for (const r of top) {
-    const row = el('div', 'bar-row');
-    const lab = el('div', 'bar-label', r[key]); lab.title = r[key];
-    const track = el('div', 'bar-track'); const fill = el('div', 'bar-fill');
-    fill.style.width = `calc((100% - 3em) * ${r.qtd / max})`;
-    track.append(fill, el('span', null, fmtInt(r.qtd)));
-    row.append(lab, track); box.append(row);
-  }
-}
-const countBy = (fn, key) => {
-  const m = new Map();
-  for (const r of DATA) for (const k of [].concat(fn(r))) m.set(k, (m.get(k) || 0) + 1);
-  return [...m].map(([k, qtd]) => ({ [key]: k, qtd })).sort((a, b) => b.qtd - a.qtd);
-};
-
-function describeAlert(a) {
-  return [a.area ? areaName(a.area) : null, a.municipio || null, a.palavras || null].filter(Boolean).join(' · ') || 'Tudo';
-}
-
+// ---- alertas ----
 function renderAlerts() {
+  const tot = alertas.reduce((s, a) => s + DATA.filter((r) => novos.has(r.id) && matchAlert(r, a)).length, 0);
+  $('pill-alertas').hidden = !tot; $('pill-alertas').textContent = tot;
   const box = $('lista-alertas'); box.replaceChildren();
-  if (!alertas.length) { box.append(el('p', 'empty', 'Nenhum alerta ainda. Crie o primeiro acima.')); return; }
-  const limNovo = Date.now() - 7 * 864e5;
+  if (!alertas.length) { box.append(el('div', 'empty', 'Você ainda não tem alertas. Crie o primeiro acima.')); return; }
   alertas.forEach((al, i) => {
     const hits = DATA.filter((r) => matchAlert(r, al));
     const nNovos = hits.filter((r) => novos.has(r.id)).length;
-    const n7 = hits.filter((r) => r.publicacao && Date.parse(r.publicacao + 'T00:00:00-03:00') >= limNovo).length;
+    const n7 = hits.filter((r) => { const d = diasAte(r); return d >= 0 && d <= 7; }).length;
     const b = el('div', 'alert');
-    const nm = el('div', 'alert-name'); nm.append(el('b', null, describeAlert(al)));
-    const ver = el('button', 'btn-sec', 'Ver na lista'); ver.type = 'button';
-    ver.onclick = () => {
-      Object.assign(S, { area: '', municipio: '', q: '', alerta: al });
-      ['f-area', 'f-municipio'].forEach((id) => { $(id).value = ''; }); $('busca').value = '';
-      renderList(); $('lista').scrollIntoView({ behavior: 'smooth' });
-    };
-    const del = el('button', 'btn-sec', 'Excluir'); del.type = 'button';
-    del.onclick = () => { alertas.splice(i, 1); store.set('alertas', alertas); if (S.alerta === al) { S.alerta = null; renderList(); } renderAlerts(); };
-    b.append(nm, el('span', null, `${fmtInt(hits.length)} abertas`),
-      el('span', nNovos ? 'hot' : 'muted', `${nNovos} novas desde a última visita`),
-      el('span', 'muted', `${n7} publicadas em 7 dias`), ver, del);
+    const main = el('div', 'alert-main');
+    main.append(el('div', 'title', describeAlert(al)));
+    const ver = el('button', 'link', 'Ver licitações →');
+    ver.onclick = () => { resetFiltros(); S.alerta = al; rerender(); showTab('oportunidades'); };
+    main.append(ver);
+    const stats = el('div', 'alert-stats');
+    const st = (n, l, cls) => { const d = el('div', cls); d.append(el('b', 'alert-n', fmtInt(n)), el('span', null, l)); return d; };
+    stats.append(st(hits.length, 'abertas'), st(nNovos, 'novas', nNovos ? 'hot' : ''), st(n7, 'fecham em 7 dias'));
+    const del = el('button', 'iconbtn', 'Excluir'); del.setAttribute('aria-label', 'Excluir alerta');
+    del.onclick = () => { alertas.splice(i, 1); store.set('alertas', alertas); if (S.alerta === al) S.alerta = null; renderAlerts(); renderList(); };
+    b.append(main, stats, del);
     box.append(b);
   });
 }
 
-function renderAll() {
-  const agora = Date.now(), lim = agora + 7 * 864e5;
-  const n7 = DATA.filter((r) => { const t = endMs(r.encerramento_propostas); return t >= agora && t <= lim; }).length;
+// ---- visão geral ----
+function bars(box, rows, onPick) {
+  box.replaceChildren();
+  const top = rows.slice(0, 8);
+  const max = Math.max(1, ...top.map((r) => r.qtd));
+  for (const r of top) {
+    const row = el('button', 'bar-row'); row.type = 'button';
+    const lab = el('span', 'bar-label', r.label); lab.title = r.label;
+    const track = el('span', 'bar-track'); const fill = el('span', 'bar-fill');
+    fill.style.width = `calc((100% - 3em) * ${r.qtd / max})`;
+    track.append(fill, el('span', null, fmtInt(r.qtd)));
+    row.append(lab, track);
+    row.onclick = () => onPick(r.key);
+    box.append(row);
+  }
+}
+const countBy = (fn) => {
+  const m = new Map();
+  for (const r of DATA) for (const k of [].concat(fn(r))) m.set(k, (m.get(k) || 0) + 1);
+  return [...m].map(([key, qtd]) => ({ key, qtd })).sort((a, b) => b.qtd - a.qtd);
+};
+function pick(field, value) {
+  resetFiltros(); S[field] = value; $('f-' + field).value = value;
+  rerender(); showTab('oportunidades');
+}
+function renderOverview() {
+  const n7 = DATA.filter((r) => { const d = diasAte(r); return d >= 0 && d <= 7; }).length;
   const valor = DATA.reduce((s, r) => s + (typeof r.valor_estimado === 'number' ? r.valor_estimado : 0), 0);
   $('k-total').textContent = fmtInt(DATA.length);
   $('k-7d').textContent = fmtInt(n7);
   $('k-valor').textContent = fmtShort(valor);
   $('k-novas').textContent = vistos ? fmtInt(novos.size) : '—';
-  $('k-novas-sub').textContent = vistos ? 'Desde a última vez que você abriu neste aparelho' : 'Primeira visita neste aparelho';
-  $('lede').textContent = `Há ${fmtInt(DATA.length)} licitações recebendo propostas no estado, e ${fmtInt(n7)} delas encerram nos próximos 7 dias.`;
-  bars($('b-area'), countBy((r) => areasOf(r).map(areaName), 'k'), 'k');
-  bars($('b-municipio'), countBy((r) => r.municipio || 'Não informada', 'k'), 'k');
-  bars($('b-plataforma'), countBy((r) => r.plataforma || 'Não informada', 'k'), 'k');
-  renderAlerts();
-  renderList();
+  if (!vistos) $('k-novas-l').textContent = 'novas (a contagem começa na próxima visita)';
+  $('lede').textContent = `Há ${fmtInt(DATA.length)} licitações recebendo propostas no Amazonas, e ${fmtInt(n7)} delas encerram nos próximos 7 dias.`;
+  bars($('b-area'), countBy((r) => areasOf(r)).map((x) => ({ ...x, label: areaName(x.key) })), (k) => pick('area', k));
+  bars($('b-municipio'), countBy((r) => r.municipio || '').filter((x) => x.key).map((x) => ({ ...x, label: x.key })), (k) => pick('municipio', k));
+  bars($('b-plataforma'), countBy((r) => r.plataforma || '').filter((x) => x.key).map((x) => ({ ...x, label: x.key })), (k) => pick('plataforma', k));
+}
+
+function resetFiltros() {
+  for (const f of FILTROS) { S[f] = ''; $('f-' + f).value = ''; }
+  S.q = ''; $('busca').value = ''; S.alerta = null;
+  setQuick('');
+}
+function setQuick(v) {
+  S.quick = v;
+  document.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c.dataset.quick === v));
 }
 
 function setupControls() {
-  const areaVals = areaKeys;
-  fillSelect($('f-area'), 'Todas as áreas', areaVals, areaName);
-  fillSelect($('alerta-area'), 'Qualquer área', areaVals, areaName);
-  fillSelect($('f-municipio'), 'Todas as cidades', uniq('municipio'));
+  fillSelect($('f-area'), 'Todas', areaKeys, areaName);
+  fillSelect($('alerta-area'), 'Qualquer área', areaKeys, areaName);
+  fillSelect($('f-municipio'), 'Todas', uniq('municipio'));
   fillSelect($('alerta-municipio'), 'Qualquer cidade', uniq('municipio'));
-  fillSelect($('f-modalidade'), 'Todas as modalidades', uniq('modalidade'));
-  fillSelect($('f-esfera'), 'Todas as esferas', uniq('esfera'));
-  fillSelect($('f-plataforma'), 'Todas as plataformas', uniq('plataforma'));
-  const bind = (id, key, ev = 'change') => $(id).addEventListener(ev, () => { S[key] = $(id).value; S.alerta = null; renderList(); });
-  bind('f-area', 'area'); bind('f-municipio', 'municipio'); bind('f-modalidade', 'modalidade');
-  bind('f-esfera', 'esfera'); bind('f-plataforma', 'plataforma'); bind('f-prazo', 'prazo');
-  $('f-novas').addEventListener('change', () => { S.soNovas = $('f-novas').checked; renderList(); });
-  let t; $('busca').addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { S.q = $('busca').value; S.alerta = null; renderList(); }, 200); });
+  fillSelect($('f-modalidade'), 'Todas', uniq('modalidade'));
+  fillSelect($('f-esfera'), 'Todas', uniq('esfera'));
+  fillSelect($('f-plataforma'), 'Todas', uniq('plataforma'));
+  for (const f of FILTROS) $('f-' + f).addEventListener('change', () => { S[f] = $('f-' + f).value; S.alerta = null; rerender(); });
+  $('btn-filtros').addEventListener('click', () => {
+    const box = $('filterbox'); box.hidden = !box.hidden; $('btn-filtros').setAttribute('aria-expanded', String(!box.hidden));
+  });
+  $('limpar').addEventListener('click', () => { resetFiltros(); rerender(); });
+  document.querySelectorAll('.chip').forEach((c) => c.addEventListener('click', () => { setQuick(c.dataset.quick); rerender(); }));
+  $('ordem').addEventListener('change', () => { S.ordem = $('ordem').value; rerender(); });
+  $('mais').addEventListener('click', () => { S.limite += PAGE; renderList(); });
+  let t; $('busca').addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { S.q = $('busca').value; S.alerta = null; rerender(); }, 200); });
   $('form-alerta').addEventListener('submit', (ev) => {
     ev.preventDefault();
     const a = { area: $('alerta-area').value, municipio: $('alerta-municipio').value, palavras: $('alerta-palavras').value.trim(), criado_em: new Date().toISOString() };
     if (!a.area && !a.municipio && !a.palavras) { $('alerta-msg').hidden = false; return; }
     $('alerta-msg').hidden = true;
-    alertas.push(a); store.set('alertas', alertas); $('alerta-palavras').value = '';
+    alertas.push(a); store.set('alertas', alertas);
+    $('alerta-palavras').value = ''; $('alerta-area').value = ''; $('alerta-municipio').value = '';
     renderAlerts();
   });
+  document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => showTab(t.dataset.tab)));
+  window.addEventListener('hashchange', () => showTab(location.hash.slice(1), false));
 }
 
 async function load() {
+  showTab(location.hash.slice(1) || 'oportunidades', false);
   try {
     const res = await fetch('data/licitacoes.json', { cache: 'no-cache' });
     const j = await res.json();
     DATA = j.rows || [];
     const gerado = (j.meta || []).find((m) => m.label === 'Gerado em');
-    if (gerado) {
-      const d = new Date(gerado.value);
-      $('atualizado').textContent = 'Dados atualizados em ' + d.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) + '. Atualização automática às segundas, quartas e sextas de manhã.';
-    }
+    if (gerado) $('atualizado').textContent = 'Atualizado em ' + new Date(gerado.value).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) + '. Novas atualizações às segundas, quartas e sextas de manhã.';
   } catch (e) {
-    $('lede').textContent = 'Não foi possível carregar os dados. Verifique a conexão e recarregue a página.';
+    $('cards').replaceChildren(el('div', 'empty', 'Não foi possível carregar as licitações. Verifique a conexão e recarregue a página.'));
     return;
   }
   vistos = store.get('vistos', null);
   if (vistos) { const set = new Set(vistos); novos = new Set(DATA.filter((r) => !set.has(r.id)).map((r) => r.id)); }
   store.set('vistos', DATA.map((r) => r.id));
   setupControls();
-  renderAll();
+  renderList(); renderAlerts(); renderOverview();
 }
 
 // ---- app instalável ----
