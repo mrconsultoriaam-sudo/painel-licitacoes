@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Licitações Amazonas</title>
+<meta name="description" content="Licitações abertas no Amazonas, com dados do PNCP">
+<meta name="theme-color" content="#14532d">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Licitações AM">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap top-in">
+    <div>
+      <h1>Licitações abertas no Amazonas</h1>
+      <p class="lede" id="lede">Carregando…</p>
+    </div>
+    <button class="btn btn-ghost" id="instalar" hidden>Instalar app</button>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="tiles">
+    <div class="card"><h2>Com propostas abertas</h2><span class="big" id="k-total">—</span><p class="sub">Todas as modalidades, publicadas no PNCP</p></div>
+    <div class="card"><h2>Encerram em até 7 dias</h2><span class="big" id="k-7d">—</span><p class="sub">Prazo final de envio de propostas</p></div>
+    <div class="card"><h2>Novas desde sua última visita</h2><span class="big" id="k-novas">—</span><p class="sub" id="k-novas-sub">Neste aparelho</p></div>
+    <div class="card"><h2>Valor estimado somado</h2><span class="big" id="k-valor">—</span><p class="sub">Só das que informam o valor</p></div>
+  </section>
+
+  <section class="card" id="alertas">
+    <h2>Meus alertas</h2>
+    <p class="sub">Escolha uma área, uma cidade e, se quiser, palavras-chave separadas por vírgula. Os alertas ficam salvos neste aparelho.</p>
+    <form class="filters" id="form-alerta">
+      <select id="alerta-area" aria-label="Área do alerta"></select>
+      <select id="alerta-municipio" aria-label="Cidade do alerta"></select>
+      <input type="text" id="alerta-palavras" class="grow" placeholder="Palavras-chave (ex.: contabilidade, software)" aria-label="Palavras-chave do alerta">
+      <button type="submit" class="btn">Salvar alerta</button>
+    </form>
+    <p class="sub bad" id="alerta-msg" hidden>Escolha uma área, uma cidade ou digite ao menos uma palavra-chave.</p>
+    <div id="lista-alertas" class="alert-list"></div>
+  </section>
+
+  <section class="card" id="lista">
+    <h2>Licitações por prazo de encerramento</h2>
+    <div class="filters">
+      <input type="search" id="busca" class="grow" placeholder="Buscar no objeto, órgão ou cidade (ex.: software, ALEAM, Parintins)" aria-label="Buscar">
+      <select id="f-area" aria-label="Área"></select>
+      <select id="f-municipio" aria-label="Cidade"></select>
+      <select id="f-modalidade" aria-label="Modalidade"></select>
+      <select id="f-esfera" aria-label="Esfera"></select>
+      <select id="f-plataforma" aria-label="Plataforma"></select>
+      <select id="f-prazo" aria-label="Prazo">
+        <option value="">Qualquer prazo</option>
+        <option value="7">Encerra em até 7 dias</option>
+        <option value="15">Encerra em até 15 dias</option>
+        <option value="30">Encerra em até 30 dias</option>
+      </select>
+      <label class="chk"><input type="checkbox" id="f-novas"> Só novas</label>
+    </div>
+    <p class="sub" id="contagem"></p>
+    <div class="tablewrap">
+      <table class="tbl">
+        <thead><tr>
+          <th>Encerra</th><th>Órgão</th><th>Em resumo</th><th>Objeto completo</th><th>Modalidade</th><th class="num">Valor estimado</th><th>Plataforma</th><th>Links</th>
+        </tr></thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+    <div id="cards" class="cards"></div>
+  </section>
+
+  <section class="grid3">
+    <div class="card"><h3>Por área de atuação</h3><p class="sub">Uma licitação pode cair em mais de uma área</p><div class="bars" id="b-area"></div></div>
+    <div class="card"><h3>Por cidade</h3><p class="sub">As 10 cidades com mais licitações</p><div class="bars" id="b-municipio"></div></div>
+    <div class="card"><h3>Onde as licitações acontecem</h3><p class="sub">Plataforma de disputa informada ao PNCP</p><div class="bars" id="b-plataforma"></div></div>
+  </section>
+
+  <footer class="foot">
+    <p>Fonte: API pública do PNCP (Portal Nacional de Contratações Públicas). Licitações do Amazonas com recebimento de propostas aberto, todas as modalidades. Horários de Brasília. A área é deduzida por palavras-chave e o resumo é escrito por IA a partir do objeto: confira sempre o edital.</p>
+    <p id="atualizado"></p>
+  </footer>
+</main>
+
+<script src="app.js"></script>
+</body>
+</html>
